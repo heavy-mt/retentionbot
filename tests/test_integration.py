@@ -91,7 +91,7 @@ async def homeserver(tmp_path, request):
                     "element_x_cache_reset": {
                         "enabled": getattr(request, "param", {}).get("cache_reset", True),
                         "sentinel_user_id": "@__retention_cache_reset:test.local",
-                        "debounce": 100,
+                        "debounce": getattr(request, "param", {}).get("cache_reset_debounce", 100),
                         "min_interval": 100,
                         "poll_interval": 100,
                     },
@@ -546,6 +546,7 @@ async def test_native_purge_stays_enabled_and_late_job_is_not_success(homeserver
     store.close()
 
 
+@pytest.mark.parametrize("homeserver", [{"cache_reset_debounce": 2000}], indirect=True)
 async def test_post_purge_invalidation_pulses_ignore_list_once_for_local_members(
     homeserver,
 ):
@@ -599,18 +600,15 @@ async def test_post_purge_invalidation_pulses_ignore_list_once_for_local_members
             pytest.fail("Element X cache-reset account-data pulse was not emitted")
 
         assert "@already-blocked:test.local" in alice_ignored
-        assert len(alice_reset) == 1
-        assert len(bob_reset) == 1
+        assert alice_reset == bob_reset == {f"{sentinel_prefix}1:test.local"}
         assert set(alice_ignored) == {"@already-blocked:test.local"} | alice_reset
         assert set(bob_ignored) == bob_reset
 
         # Two different purged events in one room are aggregated into one account-data
         # pulse. A second pulse would advance the reserved generation again.
-        first_alice_reset = alice_reset
-        first_bob_reset = bob_reset
         await asyncio.sleep(0.5)
-        assert reset_entries(await ignored(alice)) == first_alice_reset
-        assert reset_entries(await ignored(bob)) == first_bob_reset
+        assert reset_entries(await ignored(alice)) == alice_reset
+        assert reset_entries(await ignored(bob)) == bob_reset
 
         # Retrying the same post-purge invalidation is idempotent and must not queue
         # another user reset generation.

@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+synapse_image="retention-synapse:${SYNAPSE_VERSION:-1.167.1}"
 export SYNAPSE_NETWORK=retention-smoke
 export SYNAPSE_URL=http://synapse-smoke:8008
 export DATABASE_PASSWORD=disposable_database_password
@@ -22,11 +23,11 @@ cleanup() {
 trap cleanup EXIT
 docker network create retention-smoke
 docker run --rm --workdir /data --entrypoint /usr/local/bin/python \
-    -v "$PWD/test-runtime/compose-synapse:/data" retention-synapse:1.162.0 \
+    -v "$PWD/test-runtime/compose-synapse:/data" "$synapse_image" \
     -m synapse.app.homeserver --server-name test.invalid \
     --config-path /data/homeserver.yaml --generate-config --report-stats=no
 docker run --rm -i --entrypoint /usr/local/bin/python \
-    -v "$PWD/test-runtime/compose-synapse:/data" retention-synapse:1.162.0 - <<'PY'
+    -v "$PWD/test-runtime/compose-synapse:/data" "$synapse_image" - <<'PY'
 from pathlib import Path
 import yaml
 path = Path('/data/homeserver.yaml')
@@ -50,7 +51,7 @@ sudo chown -R 991:991 test-runtime/compose-synapse
 docker run -d --name synapse-smoke --network retention-smoke \
     -e SYNAPSE_CONFIG_PATH=/data/homeserver.yaml \
     -v "$PWD/test-runtime/compose-synapse:/data" \
-    -v "$PWD/secrets/synapse_module_secret:/module-secret:ro" retention-synapse:1.162.0
+    -v "$PWD/secrets/synapse_module_secret:/module-secret:ro" "$synapse_image"
 docker exec -i synapse-smoke /usr/local/bin/python - <<'PY'
 import time
 import urllib.error

@@ -23,7 +23,7 @@ patch scripts должно отвергать неизвестную струк�
 Без SYNAPSE_PYTHON/RABBITMQ_TEST_URL часть интеграционных тестов будет skipped.
 Без TEST_DATABASE_URL проверяется SQLite, а не PostgreSQL. Это не полный release
 gate. Точный запуск окружений содержится в .github/workflows/tests.yml.
-CI ставит настоящий Synapse 1.162.0 отдельно, применяет room limiter patch,
+CI ставит настоящий Synapse 1.167.1 отдельно, применяет патчи Sliding Sync и room limiter,
 запускает набор для SQLite/PostgreSQL, RabbitMQ, сборки и Compose smoke.
 
 ## Карта тестов

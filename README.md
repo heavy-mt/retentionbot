@@ -104,9 +104,9 @@ Synapse пока регистрирует `min_lifetime`, а служба про
    ```bash
    docker compose build
    docker build \
-     --build-arg SYNAPSE_VERSION=1.162.0 \
+     --build-arg SYNAPSE_VERSION=1.167.1 \
      -f deploy/Dockerfile.synapse \
-     -t retention-synapse:1.162.0 .
+     -t retention-synapse:1.167.1 .
    ```
 
 4. В существующей установке Synapse выбрать собранный образ

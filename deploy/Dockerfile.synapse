@@ -1,4 +1,4 @@
-ARG SYNAPSE_VERSION=1.162.0
+ARG SYNAPSE_VERSION=1.167.1
 FROM ghcr.io/element-hq/synapse:v${SYNAPSE_VERSION}
 
 COPY pyproject.toml /tmp/retention-module/pyproject.toml

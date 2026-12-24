@@ -89,9 +89,9 @@ async def homeserver(tmp_path, request):
                     "redaction_lead": getattr(request, "param", {}).get("redaction_lead", 1500),
                     "command_bot_user_id": "@retention:test.local",
                     "element_x_cache_reset": {
-                        "enabled": True,
+                        "enabled": getattr(request, "param", {}).get("cache_reset", True),
                         "sentinel_user_id": "@__retention_cache_reset:test.local",
-                        "debounce": 100,
+                        "debounce": getattr(request, "param", {}).get("cache_reset_debounce", 100),
                         "min_interval": 100,
                         "poll_interval": 100,
                     },
@@ -355,12 +355,13 @@ async def test_real_e2ee_dm_without_server_keys(homeserver, config):
     store.close()
 
 
+@pytest.mark.parametrize("homeserver", [{"redaction_lead": 60000}], indirect=True)
 async def test_departed_local_author_and_state_protection(homeserver):
     base, _ = homeserver
     async with aiohttp.ClientSession() as session:
         alice, bob, _, _ = await people(base, session)
         room = await dm(alice, bob)
-        await setting(alice, room)
+        await setting(alice, room, maximum=60000)
         target = await send(bob, room, "departed author's message")
         state = (
             await alice.request(
@@ -545,6 +546,7 @@ async def test_native_purge_stays_enabled_and_late_job_is_not_success(homeserver
     store.close()
 
 
+@pytest.mark.parametrize("homeserver", [{"cache_reset_debounce": 2000}], indirect=True)
 async def test_post_purge_invalidation_pulses_ignore_list_once_for_local_members(
     homeserver,
 ):
@@ -598,24 +600,49 @@ async def test_post_purge_invalidation_pulses_ignore_list_once_for_local_members
             pytest.fail("Element X cache-reset account-data pulse was not emitted")
 
         assert "@already-blocked:test.local" in alice_ignored
-        assert len(alice_reset) == 1
-        assert len(bob_reset) == 1
+        assert alice_reset == bob_reset == {f"{sentinel_prefix}1:test.local"}
         assert set(alice_ignored) == {"@already-blocked:test.local"} | alice_reset
         assert set(bob_ignored) == bob_reset
 
         # Two different purged events in one room are aggregated into one account-data
         # pulse. A second pulse would advance the reserved generation again.
-        first_alice_reset = alice_reset
-        first_bob_reset = bob_reset
         await asyncio.sleep(0.5)
-        assert reset_entries(await ignored(alice)) == first_alice_reset
-        assert reset_entries(await ignored(bob)) == first_bob_reset
+        assert reset_entries(await ignored(alice)) == alice_reset
+        assert reset_entries(await ignored(bob)) == bob_reset
 
         # Retrying the same post-purge invalidation is idempotent and must not queue
         # another user reset generation.
         repeated = await api.invalidate(event_id, room)
         assert repeated["status"] == "done"
         assert repeated["cache_reset_queued"] is False
+
+
+@pytest.mark.parametrize("homeserver", [{"cache_reset": False}], indirect=True)
+async def test_sliding_sync_serializes_empty_retention_reset(homeserver):
+    base, _ = homeserver
+    async with aiohttp.ClientSession() as session:
+        alice, bob, _, _ = await people(base, session)
+        room = await dm(alice, bob)
+        await send(alice, room, "existing timeline")
+        endpoint = "/_matrix/client/unstable/org.matrix.simplified_msc3575/sync"
+        request = {
+            "conn_id": "retention-reset-test",
+            "room_subscriptions": {room: {"timeline_limit": 20, "required_state": []}},
+        }
+        initial = await bob.request("POST", endpoint, params={"timeout": "0"}, json=request)
+        assert initial["rooms"][room]["timeline"]
+
+        api = ServerApi(base, SECRET, session)
+        result = await api.invalidate("$purged-" + uuid4().hex, room)
+        assert result["status"] == "done" and not result["cache_reset_queued"]
+        update = await bob.request(
+            "POST", endpoint, params={"timeout": "0", "pos": initial["pos"]}, json=request
+        )
+        timeline = update["rooms"][room]
+        assert timeline["limited"] is True
+        assert timeline["prev_batch"]
+        assert not timeline.get("initial")
+        assert not timeline.get("timeline")
 
 
 @pytest.mark.skipif(not os.getenv("RABBITMQ_TEST_URL"), reason="Set RABBITMQ_TEST_URL")
